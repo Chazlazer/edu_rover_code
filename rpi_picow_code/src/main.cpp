@@ -27,7 +27,7 @@
 void setMotor(int motor_id,int direction,int pwm);
 
 
-Encoder encoder = Encoder(ENCA,ENCB,540);
+Encoder encoder = Encoder(ENCA,ENCB,533);
 
 PIDController pid_1{500.0, 50.0, 0.0025, 10000, 255};
 
@@ -75,12 +75,15 @@ void setup(){
   encoder.enableInterrupts(doA, doB);
 
   float start_time = micros();
+  // setMotor(5,0,0);
+  delay(2000);
+  setMotor(4,0,0);
 }
 
 void loop() {
   encoder.update();
 
-  target = 12.55*sin(micros()/1e6);
+  target = 12.57*sin(1.3*micros()/1e6);
   float angle = encoder.getAngle();
 
   float pwm_ctrl = pid_1(target - angle);
@@ -93,14 +96,16 @@ void loop() {
   // display the angle and the angular velocity to the terminal
 
 
-  setMotor(MOTOR_4, dir,int(fabs(pwm_ctrl)));
+  setMotor(MOTOR_3, dir,int(fabs(pwm_ctrl)));
   Serial.print(target);
   Serial.print(" ");
   Serial.print(angle);
   Serial.print(" ");
   Serial.print(-20);
   Serial.print(" ");
-  Serial.println(20);
+  Serial.print(20);
+  Serial.print(" ");
+  Serial.println(encoder.getVelocity()*9.55);
 }
 
 void setup1(){
