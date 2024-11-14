@@ -1,24 +1,27 @@
 #include "Arduino.h"
 
-#define MOTOR1 0
-#define MOTOR2 1
-#define MOTOR3 2
-#define MOTOR4 3
+#define MOTOR1  0
+#define MOTOR2  1
+#define MOTOR3  2
+#define MOTOR4  3
 
-#define PWM_1A 0
-#define IN_1A1  2
-#define IN_1A2  3
+#define EN      4
+#define DEN     5
 
-#define PWM_1B 1
-#define IN_1B1  5
-#define IN_1B2  6
+#define PWM_2   0
+#define MDIR_2B 2
+#define MDIR_2A 3
 
-#define PWM_2A 7
-#define IN_2A1  10
-#define IN_2A2  11
+#define PWM_1   1
+#define MDIR_1A 5
+#define MDIR_1B 6
 
-#define PWM_2B 16
-#define IN_2B1  12
-#define IN_2B2  13
+#define PWM_3   7
+#define MDIR_3A 10
+#define MDIR_3B 11
+
+#define PWM_4   16
+#define MDIR_4A 12
+#define MDIR_4B 13
 
 void init_motors();
