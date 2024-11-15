@@ -1,8 +1,16 @@
+#include "Arduino.h"
 #include <Servo.h>
 #include <WiFi.h>
 #include <Wire.h>
 #include "Encoder.h"
 #include "pid.h"
+
+#include "pico/stdlib.h"
+#include "hardware/pio.h"
+#include "pio_Test.pio"
+
+
+
 
 #define MOTOR_ADDR 9
 #define I2C1_SCL 27
@@ -22,7 +30,6 @@
 #define PWMB 6
 #define PWMC 10
 #define PWMD 14
-
 
 void setMotor(int motor_id,int direction,int pwm);
 
@@ -44,6 +51,19 @@ float curr_time = 0.0;
 float dt = 1/freq;
 
 int pos = 0;
+
+
+int main(void){
+  gpio_init(LED_BUILTIN);
+  gpio_set_dir(LED_BUILTIN, GPIO_OUT);
+
+  while(true){
+    gpio_put(LED_BUILTIN, true);
+    sleep_ms(1000);
+    gpio_put(LED_BUILTIN,false);
+    sleep_ms(1000);
+  }
+}
 
 
 void setup(){

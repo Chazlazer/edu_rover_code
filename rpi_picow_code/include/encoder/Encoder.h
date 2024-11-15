@@ -6,6 +6,8 @@
 #include "time_utils.h"
 #include "Sensor.h"
 
+#include "hardware/pio.h"
+#include "quadrature.pio.h"
 
 /**
  *  Quadrature mode configuration structure

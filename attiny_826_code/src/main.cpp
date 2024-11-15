@@ -33,16 +33,16 @@ void loop() {
   switch(motor){
     case MOTOR1:
        setMotor(direction, PWM_1, pwm, MDIR_1A, MDIR_1B);
-       
+       rec = true;
     case MOTOR2:
        setMotor(direction, PWM_2, pwm, MDIR_2A, MDIR_2B);
-
+       rec = true;
     case MOTOR3:
        setMotor(direction, PWM_3, pwm, MDIR_3A, MDIR_3B);
        rec = true;
-
     case MOTOR4:
        setMotor(direction, PWM_4, pwm, MDIR_4A, MDIR_4B);
+       rec = true;
   }
   if(! rec){
     digitalWrite(ENABLE_PIN,LOW);
