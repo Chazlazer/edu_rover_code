@@ -21,12 +21,11 @@ class Encoder: public Sensor{
  public:
     /**
     Encoder class constructor
-    @param encA  encoder B pin
-    @param encB  encoder B pin
-    @param ppr  impulses per rotation  (cpr=ppr*4)
-    @param index index pin number (optional input)
+    @param encAB  encoder B pin
+    @param ppr    impulses per rotation  (cpr=ppr*4)
+    @param pio    state machine
     */
-    Encoder(int encA, int encB , float ppr, int index = 0);
+    Encoder(PIO pio, int encAB , float ppr);
 
     /** encoder initialise pins */
     void init() override;
@@ -39,21 +38,11 @@ class Encoder: public Sensor{
      * @param doIndex pointer to the Index channel interrupt handler function
      * 
      */
-    void enableInterrupts(void (*doA)() = nullptr, void(*doB)() = nullptr, void(*doIndex)() = nullptr);
-    
-    //  Encoder interrupt callback functions
-    /** A channel callback function */
-    void handleA();
-    /** B channel callback function */
-    void handleB();
-    /** Index channel callback function */
-    void handleIndex();
-    
-    
+    // PIO machine
+    PIO machine;
+
     // pins A and B
-    int pinA; //!< encoder hardware pin A
-    int pinB; //!< encoder hardware pin B
-    int index_pin; //!< index pin
+    int pinAB; //!< encoder hardware pin A
 
     // Encoder configuration
     Pullup pullup; //!< Configuration parameter internal or external pullups
@@ -67,22 +56,10 @@ class Encoder: public Sensor{
     float getVelocity() override;
     virtual void update() override;
 
-    /**
-     * returns 0 if it does need search for absolute zero
-     * 0 - encoder without index 
-     * 1 - ecoder with index
-     */
-    int needsSearch() override;
-
   private:
-    int hasIndex(); //!< function returning 1 if encoder has index pin and 0 if not.
-
+    const uint state_machine;
     volatile long pulse_counter;//!< current pulse counter
     volatile long pulse_timestamp;//!< last impulse timestamp in us
-    volatile int A_active; //!< current active states of A channel
-    volatile int B_active; //!< current active states of B channel
-    volatile int I_active; //!< current active states of Index channel
-    volatile bool index_found = false; //!< flag stating that the index has been found
 
     // velocity calculation variables
     float prev_Th, pulse_per_second;

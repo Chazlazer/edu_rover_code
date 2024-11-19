@@ -7,9 +7,6 @@
 
 #include "pico/stdlib.h"
 #include "hardware/pio.h"
-#include "pio_Test.pio"
-
-
 
 
 #define MOTOR_ADDR 9
@@ -18,8 +15,7 @@
 #define I2C0_SCL 21
 #define I2C0_SDA 20
 
-#define ENCA 16
-#define ENCB 17
+#define ENC1 16
 
 #define MOTOR_1 0
 #define MOTOR_2 1
@@ -34,14 +30,11 @@
 void setMotor(int motor_id,int direction,int pwm);
 
 
-Encoder encoder = Encoder(ENCA,ENCB,533);
+Encoder encoder = Encoder(pio0,ENC1,533);
 
 PIDController pid_1{500.0, 50.0, 0.0025, 10000, 255};
 
 Servo motor1;
-
-void doA(){encoder.handleA();}
-void doB(){encoder.handleB();}
 
 float target = 12.56;
 float freq = 2;
@@ -86,13 +79,8 @@ void setup(){
   // enable/disable quadrature mode
   encoder.quadrature = Quadrature::ON;
 
-  // check if you need internal pullups
-  encoder.pullup = Pullup::USE_EXTERN;
-
   // initialise encoder hardware
   encoder.init();
-  // hardware interrupt enable
-  encoder.enableInterrupts(doA, doB);
 
   float start_time = micros();
   // setMotor(5,0,0);
