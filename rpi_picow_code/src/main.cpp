@@ -32,7 +32,7 @@ void setMotor(int motor_id,int direction,int pwm);
 
 Encoder encoder = Encoder(pio0,ENC1,533);
 
-PIDController pid_1{500.0, 50.0, 0.0025, 10000, 255};
+PIDController pid_1{500.0, 50.0, 0.0025, 10000, 75};
 
 Servo motor1;
 
@@ -44,20 +44,6 @@ float curr_time = 0.0;
 float dt = 1/freq;
 
 int pos = 0;
-
-
-int main(void){
-  gpio_init(LED_BUILTIN);
-  gpio_set_dir(LED_BUILTIN, GPIO_OUT);
-
-  while(true){
-    gpio_put(LED_BUILTIN, true);
-    sleep_ms(1000);
-    gpio_put(LED_BUILTIN,false);
-    sleep_ms(1000);
-  }
-}
-
 
 void setup(){
 

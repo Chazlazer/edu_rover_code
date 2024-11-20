@@ -51,7 +51,6 @@ void Encoder::update() {
 	Shaft angle calculation
 */
 float Encoder::getSensorAngle(){
-  pulse_counter = quadrature_encoder_get_count(machine, state_machine);
   return _2PI * (pulse_counter) / ((float)cpr);
 }
 
@@ -64,7 +63,6 @@ float Encoder::getSensorAngle(){
 float Encoder::getVelocity(){
   // Copy volatile variables in minimal-duration blocking section to ensure no interrupts are missed
   noInterrupts();
-  pulse_counter = quadrature_encoder_get_count(machine, state_machine);
   long copy_pulse_counter = pulse_counter;
   long copy_pulse_timestamp = pulse_timestamp;
   interrupts();
@@ -114,7 +112,7 @@ void Encoder::init(){
   quadrature_encoder_program_init(machine, state_machine, PIN_AB, 0);
 
   // counter setup
-  pulse_counter = quadrature_encoder_get_count(machine, state_machine);
+  pulse_counter = 0;
   pulse_timestamp = _micros();
   // velocity calculation variables
   prev_Th = 0;
