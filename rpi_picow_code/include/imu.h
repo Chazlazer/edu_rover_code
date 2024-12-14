@@ -7,5 +7,5 @@
 void init_mpu();
 
 void print_roll_pitch_yaw();
-
+void print_quat();
 #endif
