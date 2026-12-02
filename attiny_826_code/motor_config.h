@@ -24,4 +24,8 @@
 #define MDIR_4A 12
 #define MDIR_4B 13
 
+#define SLAVE_ADDR 9
+#define ENABLE_PIN 14
+#define MOTOR_FREQ 20000
+
 void init_motors();
