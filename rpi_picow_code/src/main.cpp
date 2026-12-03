@@ -5,6 +5,11 @@
 #include "i2c.h"
 #include "lowpass_filter.h"
 #include "nrf.h"
+#include "wifi_link.h"
+#include "pwm_servo.h"
+#include "drive_input.h"
+#include "telemetry.h"
+#include <WiFi.h>
 #include "hardware_configs.h"
 #include "software_configs.h"
 #include "controller.h"
@@ -27,10 +32,11 @@ PIDController pid_2{7.0, 10.0, 0.001, 10000, 255};
 PIDController pid_3{7.0, 10.0, 0.001, 10000, 255};
 PIDController pid_4{7.0, 10.0, 0.001, 10000, 255};
 
-Servo servo_1;
-Servo servo_2;
-Servo servo_3;
-Servo servo_4;
+// Hardware-PWM servos (the PIO-based Servo library ran out of state machines)
+PwmServo servo_1;
+PwmServo servo_2;
+PwmServo servo_3;
+PwmServo servo_4;
 
 Motor motor_1(MOTOR_1);
 Motor motor_2(MOTOR_2);
@@ -39,16 +45,10 @@ Motor motor_4(MOTOR_4);
 
 void recieve_data();
 void update_encoders();
-float compute_velocity_cmd();
 
-LowPassFilter lpf_cmd_vel(0.01);
-RF24 radio(CE,CSN);
 
-// Create Unique Address for nrf sensor
-// const byte address[][6] = {"00001","00002"};
-const uint8_t pipe =0xFF;
-
-#define PAYLOAD_SIZE 32
+// NRF24 is no longer used: it's left unconfigured, so it stays powered down.
+// Controller input now comes over Wi-Fi UDP (see wifi_link.h).
 
 Commands data_in;
 Controller controller;
@@ -67,6 +67,9 @@ float velocity_cmd;
 
 void setup(){
   Serial.begin(115200);
+  // Give the serial monitor up to 3 s to attach so startup messages aren't lost
+  while(!Serial && millis() < 3000){}
+  Serial.println("Setup: starting");
 
   // Init Encoders
     
@@ -91,16 +94,16 @@ void setup(){
   // Init I2C BUS
   init_i2c_bus();
 
-  init_spi_bus();
-  if(!radio.begin(&SPI1)){
-    Serial.println("Radio Hardware is not responding");
-    // return;
+  // Start Wi-Fi hotspot + UDP listener for the controller
+  Serial.println("Setup: starting Wi-Fi hotspot");
+  if(wifi_link_init()){
+    Serial.print("Setup: hotspot '" WIFI_AP_SSID "' up at ");
+    Serial.print(WiFi.softAPIP());
+    Serial.println(", UDP port " + String(UDP_PORT));
+  }else{
+    Serial.println("Setup: Wi-Fi link FAILED to start");
   }
-  // radio.openWritingPipe(address[0]);
-  radio.setAutoAck(false);
-  radio.setPALevel(RF24_250KBPS);
-  radio.openReadingPipe(1, pipe);
-  radio.startListening();
+  telemetry_init();
 
   // Init mpu
   init_mpu();
@@ -121,6 +124,7 @@ void loop() {
 
   buttonL_state = data_in.BUTTON_L;
   buttonR_state = data_in.BUTTON_R;
+  buttonX_state = data_in.BUTTON_X;
 
   if(buttonR_state == 1 && buttonR_last_state== 0){
     mode++;
@@ -141,9 +145,9 @@ void loop() {
   buttonR_last_state = buttonR_state;
   buttonX_last_state = buttonX_state;
   controller.setState(mode);
-  velocity_cmd = compute_velocity_cmd();
-  float joy_stick = data_in.JOYSTICK_L_X;
-  steering_cmd = mapfloat(joy_stick,0.0,252.0,-17.5,17.5);
+  // Racing-game controls: RT gas, LT brake/reverse, left stick steers
+  velocity_cmd = drive_speed_cmd(data_in, wifi_link_connected());
+  steering_cmd = drive_steering_cmd(data_in);
   controller.set_target_vel(velocity_cmd);
   controller.set_target_steering_angle(steering_cmd);
 
@@ -189,6 +193,24 @@ void loop() {
   motor_3.write(dir3,int(fabs(pwm_ctrl3)));
   motor_4.write(dir4,int(fabs(pwm_ctrl4)));
 
+  // Wireless telemetry (only sent while tools/rover_telemetry.py is subscribed)
+  static uint32_t last_loop_us = micros();
+  uint32_t now_us = micros();
+  TelemetryData tel;
+  tel.t_ms      = millis();
+  tel.mode      = controller.getCurrentState();
+  tel.speed_cmd = velocity_cmd;
+  tel.steer_cmd = steering_cmd;
+  tel.link      = wifi_link_connected();
+  tel.loop_us   = now_us - last_loop_us;
+  last_loop_us  = now_us;
+  // Wheel order: LF, RF, LB, RB (motor/encoder 4, 2, 3, 1)
+  tel.wheel[0] = {controller.rover.velocity_left_front,  vel4, pwm_ctrl4, controller.rover.steering_angle_left_front  * 180 / _PI};
+  tel.wheel[1] = {controller.rover.velocity_right_front, vel2, pwm_ctrl2, controller.rover.steering_angle_right_front * 180 / _PI};
+  tel.wheel[2] = {controller.rover.velocity_left_back,   vel3, pwm_ctrl3, controller.rover.steering_angle_left_back   * 180 / _PI};
+  tel.wheel[3] = {controller.rover.velocity_right_back,  vel1, pwm_ctrl1, controller.rover.steering_angle_right_back  * 180 / _PI};
+  telemetry_update(tel);
+
   // Serial.print(" ");
   // Serial.print(angle2);
   Serial.print(" ");
@@ -229,18 +251,23 @@ void setup1(){
   pinMode(LED_BUILTIN,OUTPUT);
 }
 
+// Status LED: off = nothing joined to the hotspot,
+// blinking every 250 ms = a device (e.g. the Ally) is connected
 void loop1(){
-  digitalWrite(LED_BUILTIN, HIGH);
-  delay(200);
-  digitalWrite(LED_BUILTIN,LOW);
-  delay(200);
+  static bool led_on = false;
+  if(wifi_link_client_joined()){
+    led_on = !led_on;
+  }else{
+    led_on = false;
+  }
+  digitalWrite(LED_BUILTIN, led_on);
+  delay(250);
 }
 
 void recieve_data(){
-  while(radio.available()){
-    radio.read(&data_in, sizeof(data_in));
-
-  }
+  // Fills data_in from the newest UDP packet; resets it to neutral if the
+  // link has been silent for LINK_TIMEOUT_MS
+  wifi_link_update(data_in);
 }
 
 void update_encoders(){
@@ -248,11 +275,4 @@ void update_encoders(){
     encoder2.update();
     encoder3.update();
     encoder4.update();
-}
-
-float compute_velocity_cmd(){
-    float trigR = mapfloat(data_in.TRIGGER_R,0.0,200.0,0.0,1.1);
-    float trigL = mapfloat(data_in.TRIGGER_L,0.0,200.0,0.0,1.1);
-    velocity_cmd = lpf_cmd_vel(min(trigR,1.0) - min(trigL,1.0));
-    return velocity_cmd;
 }

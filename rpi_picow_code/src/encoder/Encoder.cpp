@@ -85,6 +85,13 @@ int32_t Encoder::quadrature_encoder_get_count(PIO pio, uint sm)
 // encoder initialisation of the hardware pins
 // and calculation variables
 void Encoder::init(){
+  // Reserve this state machine so other PIO users (e.g. the Pico W's Wi-Fi
+  // driver or the Servo library) can't take it.
+  if(pio_sm_is_claimed(m_pio, m_sm)){
+    Serial.printf("Encoder: PIO%d SM%d already in use by something else!\n", pio_get_index(m_pio), m_sm);
+  }else{
+    pio_sm_claim(m_pio, m_sm);
+  }
   pio_sm_set_consecutive_pindirs(m_pio, m_sm, m_pinA, 2, false);
   // pinMode(m_pinA, INPUT_PULLUP);
   // pinMode(m_pinA + 1, INPUT_PULLUP);

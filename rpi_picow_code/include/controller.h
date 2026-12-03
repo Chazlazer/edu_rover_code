@@ -1,7 +1,7 @@
 #ifndef CONTROLLER_H
 #define CONTROLLER_H
 
-#include "Servo.h"
+#include <Arduino.h>  // must come before hardware_configs.h (its MOSI/MISO/SCK macros clash otherwise)
 #include "hardware_configs.h"
 #include "software_configs.h"
 #include "nrf.h"
