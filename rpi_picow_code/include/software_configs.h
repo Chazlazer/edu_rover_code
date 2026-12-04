@@ -119,6 +119,27 @@
 #define WHEEL_LB_GROUP 1
 #define WHEEL_RB_GROUP 0
 
+// Wheel speed control (wheel_control.h). Tune with the serial "pid" menu;
+// its "save" stores the gains in flash, which then override these.
+#define WHEEL_KP          7.0f    // PWM per rad/s of speed error
+#define WHEEL_KI          10.0f
+#define WHEEL_KD          0.001f
+#define WHEEL_KV          0.0f    // feedforward PWM per rad/s (measure with "sweep")
+#define WHEEL_KS          0.0f    // feedforward PWM to overcome friction
+#define WHEEL_I_LIMIT     255.0f  // PID part limited to +/- this
+#define WHEEL_OUTPUT_RAMP 10000.0f // max PWM change per second
+#define WHEEL_STOP_VEL    0.3f    // target 0 and slower than this: motor off, PID reset
+
+// IMU (imu.h)
+#define IMU_MAHONY_KP   1.0f    // how fast roll/pitch are pulled toward gravity
+#define IMU_BIAS_TRACK  0.002f  // gyro bias update rate while standing still (per sample)
+#define TIP_ANGLE_DEG   60.0f   // roll or pitch past this -> motors cut (tipped over)
+#define TIP_RESET_DEG   30.0f   // ...until back within this
+#define TIP_TIME_MS     300     // must be tipped this long to count
+
+// Odometry (odometry.h)
+#define ODOM_DROPOUT_PWM 80.0f  // wheel with more PWM than this but reading ~0 is ignored (encoder dropout)
+
 // Motor Polarity
 #define M1_POL -1.0
 #define M2_POL 1.0

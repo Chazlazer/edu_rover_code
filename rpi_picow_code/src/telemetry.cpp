@@ -16,7 +16,8 @@ static const char HEADER[] =
     "LF_target,LF_vel,LF_pwm,LF_steer,"
     "RF_target,RF_vel,RF_pwm,RF_steer,"
     "LB_target,LB_vel,LB_pwm,LB_steer,"
-    "RB_target,RB_vel,RB_pwm,RB_steer";
+    "RB_target,RB_vel,RB_pwm,RB_steer,"
+    "x,y,yaw,vx,vy,wz,imu,roll,pitch,tipped";
 
 void telemetry_init(){
     tel_udp.begin(TELEMETRY_PORT);
@@ -29,7 +30,7 @@ static void send_line(const char *line, int len){
 }
 
 static void send_data(const TelemetryData &d){
-    char buf[400];
+    char buf[512];
     int n = snprintf(buf, sizeof(buf), "%lu,%d,%.3f,%.2f,%d,%lu,%.2f,%.0f",
                      (unsigned long)d.t_ms, d.mode, d.speed_cmd, d.steer_cmd,
                      d.link ? 1 : 0, (unsigned long)d.loop_us, d.bat_v, d.bat_pct);
@@ -37,6 +38,10 @@ static void send_data(const TelemetryData &d){
         const WheelTelemetry &w = d.wheel[i];
         n += snprintf(buf + n, sizeof(buf) - n, ",%.2f,%.2f,%.1f,%.2f",
                       w.vel_target, w.vel_measured, w.pwm, w.steer_deg);
+    }
+    if(n < (int)sizeof(buf)){
+        n += snprintf(buf + n, sizeof(buf) - n, ",%.3f,%.3f,%.4f,%.3f,%.3f,%.3f,%d,%.4f,%.4f,%d",
+                      d.x, d.y, d.yaw, d.vx, d.vy, d.wz, d.imu, d.roll, d.pitch, d.tipped ? 1 : 0);
     }
     if(n >= (int)sizeof(buf)) n = sizeof(buf) - 1;
     send_line(buf, n);

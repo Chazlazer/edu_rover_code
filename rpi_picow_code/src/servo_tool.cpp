@@ -25,8 +25,6 @@ static void release_all(){
 }
 static uint32_t table_due_ms = 0;   // redraw the table at this time (0 = no)
 
-static char line[64];
-static int line_len = 0;
 static bool cal_from_flash = false;
 
 // ---------------------------------------------------------------------------
@@ -92,7 +90,9 @@ static void load_defaults(){
 static void publish();
 
 void servo_tool_init(){
-    EEPROM.begin(256);
+    // One flash sector shared by all saved settings:
+    //   0..255 servo calibration, 256..511 wheel speed gains (pid_tool)
+    EEPROM.begin(512);
     load_defaults();
     cal_from_flash = load_from_flash();
     publish();   // hand the calibration to the control core right away
@@ -325,7 +325,7 @@ static void wheel_command(int w, char *a1, char *a2){
     redraw_soon();
 }
 
-static void handle(char *cmd){
+void servo_tool_handle(char *cmd){
     char *word = strtok(cmd, " \t");
     if(!word) return;
     char *a1 = strtok(nullptr, " \t");
@@ -342,7 +342,7 @@ static void handle(char *cmd){
             print_help();
             redraw_soon();
         }else{
-            Serial.println("Type 'cal' to open the servo calibration menu");
+            Serial.println("Type 'cal' to open the servo calibration menu");  // (console only sends 'cal' here)
         }
         return;
     }
@@ -450,19 +450,6 @@ static void handle(char *cmd){
 }
 
 void servo_tool_update(){
-    while(Serial.available()){
-        char ch = Serial.read();
-        if(ch == '\r' || ch == '\n'){
-            if(line_len > 0){
-                line[line_len] = '\0';
-                handle(line);
-                line_len = 0;
-            }
-        }else if(line_len < (int)sizeof(line) - 1){
-            line[line_len++] = ch;
-        }
-    }
-
     if(table_due_ms && (int32_t)(millis() - table_due_ms) >= 0){
         table_due_ms = 0;
         if(menu_open) print_table();

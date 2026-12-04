@@ -29,6 +29,7 @@
 
 void servo_tool_init();       // call first thing in setup(): loads the calibration
 bool servo_tool_cal_from_flash();
+void servo_tool_handle(char *line);   // a line typed in the serial monitor (console.h)
 void servo_tool_update();     // call every loop on core 0
 bool servo_tool_active();     // menu is open (keep other serial output quiet)
 

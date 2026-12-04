@@ -8,6 +8,8 @@ Live wheel telemetry from the EduRover (Pico W) over Wi-Fi.
      python rover_telemetry.py --log run.csv   ...and save every sample to a CSV
      python rover_telemetry.py --plot          live graph of target vs measured
                                                wheel speed (needs: pip install matplotlib)
+     python rover_telemetry.py --map           live top-down map of the odometry:
+                                               rover, wheel angles and driven path
 
 The script sends "SUB" to the rover once a second; the rover streams data back
 while it keeps hearing from us and stops ~3 s after the script is closed.
@@ -16,6 +18,7 @@ Column names come from the rover itself (header lines starting with '#').
 import argparse
 import collections
 import csv
+import math
 import os
 import socket
 import sys
@@ -132,6 +135,15 @@ def format_view(tel):
         target, vel = s[f"{w}_target"], s[f"{w}_vel"]
         lines.append(f"{w:<6}{target:>+10.2f}{vel:>+10.2f}{target - vel:>+9.2f}"
                      f"{s[f'{w}_pwm']:>+8.0f}{s[f'{w}_steer']:>+9.2f}")
+    if "x" in s:   # odometry / IMU columns (newer firmware)
+        imu = {0: "not found", 1: "calibrating - keep still", 2: "OK"}.get(int(s["imu"]), "?")
+        lines += [
+            "",
+            f"Pose (odom): x {s['x']:+7.2f} m   y {s['y']:+7.2f} m   yaw {math.degrees(s['yaw']):+7.1f} deg",
+            f"Velocity:    vx {s['vx']:+6.2f} m/s  vy {s['vy']:+6.2f} m/s  wz {math.degrees(s['wz']):+7.1f} deg/s",
+            f"IMU: {imu:<26} roll {math.degrees(s['roll']):+6.1f}  pitch {math.degrees(s['pitch']):+6.1f} deg"
+            + ("   TIPPED - motors off" if s["tipped"] else ""),
+        ]
     lines.append("")
     lines.append("Ctrl-C to quit")
     return "\n".join(lines)
@@ -203,6 +215,116 @@ def run_plot(tel, window_s):
     plt.show()
 
 
+WHEEL_BASE = 0.17   # m, front to back axle (hardware_configs.h)
+TRACK_WIDTH = 0.12  # m, left to right wheel
+TIRE_RADIUS = 0.04  # m
+# Wheel positions in the rover frame (x forward, y left)
+WHEEL_POS = {"LF": (WHEEL_BASE / 2, TRACK_WIDTH / 2), "RF": (WHEEL_BASE / 2, -TRACK_WIDTH / 2),
+             "LB": (-WHEEL_BASE / 2, TRACK_WIDTH / 2), "RB": (-WHEEL_BASE / 2, -TRACK_WIDTH / 2)}
+
+
+def run_map(tel):
+    """Top-down 2D view of the odometry: the rover, its wheels and the path."""
+    try:
+        import matplotlib.pyplot as plt
+        from matplotlib.animation import FuncAnimation
+    except ImportError:
+        print("--map needs matplotlib:  pip install matplotlib")
+        sys.exit(1)
+
+    trail_x, trail_y = [], []
+    fig, ax = plt.subplots(figsize=(8, 8))
+    ax.set_aspect("equal")
+    ax.grid(True, alpha=0.3)
+    ax.set_xlabel("x (m)  - forward at reset")
+    ax.set_ylabel("y (m)  - left at reset")
+    ax.plot([0], [0], "k+", markersize=12)                 # odometry origin
+    (trail,) = ax.plot([], [], "-", color="tab:blue", lw=1.5, alpha=0.7)
+    (body,) = ax.plot([], [], "-", color="black", lw=2)
+    (heading,) = ax.plot([], [], "-", color="tab:red", lw=2)
+    wheels = {w: ax.plot([], [], "-", color="tab:gray", lw=5, solid_capstyle="butt")[0] for w in WHEELS}
+    info = ax.text(0.01, 0.99, "Waiting for rover...", transform=ax.transAxes, va="top",
+                   family="monospace", fontsize=9,
+                   bbox=dict(facecolor="white", alpha=0.8, edgecolor="none"))
+    fig.suptitle("EduRover odometry   (controller Y = reset,  key C = clear path)")
+
+    def to_world(px, py, x, y, c, s):
+        return x + px * c - py * s, y + px * s + py * c
+
+    def on_key(event):
+        if event.key in ("c", "C"):
+            trail_x.clear()
+            trail_y.clear()
+    fig.canvas.mpl_connect("key_press_event", on_key)
+
+    def update(_frame):
+        for s in tel.poll():
+            if "x" not in s:
+                continue
+            x, y = s["x"], s["y"]
+            if not (math.isfinite(x) and math.isfinite(y)):
+                continue
+            # Odometry was reset on the rover (Y button): start a new path
+            if trail_x and abs(x) < 1e-3 and abs(y) < 1e-3 and math.hypot(trail_x[-1], trail_y[-1]) > 0.02:
+                trail_x.clear()
+                trail_y.clear()
+            if not trail_x or math.hypot(x - trail_x[-1], y - trail_y[-1]) > 0.005:
+                trail_x.append(x)
+                trail_y.append(y)
+        if not tel.connected():
+            info.set_text("No data - is this computer on the EduRover Wi-Fi?")
+            return
+        s = tel.latest
+        if "x" not in s:
+            info.set_text("Rover firmware has no odometry columns - flash the latest firmware")
+            return
+
+        x, y, yaw = s["x"], s["y"], s["yaw"]
+        if not all(math.isfinite(v) for v in (x, y, yaw)):
+            info.set_text(f"Rover sent a bad pose (x={x} y={y} yaw={yaw}) - press Y to reset")
+            return
+        c, sn = math.cos(yaw), math.sin(yaw)
+        trail.set_data(trail_x, trail_y)
+
+        # Body outline (a bit bigger than the wheel rectangle)
+        hl, hw = WHEEL_BASE / 2 + 0.03, TRACK_WIDTH / 2 + 0.01
+        corners = [(hl, hw), (-hl, hw), (-hl, -hw), (hl, -hw), (hl, hw)]
+        pts = [to_world(px, py, x, y, c, sn) for px, py in corners]
+        body.set_data([p[0] for p in pts], [p[1] for p in pts])
+        tip = to_world(hl + 0.06, 0, x, y, c, sn)
+        heading.set_data([x, tip[0]], [y, tip[1]])
+
+        # Wheels at their steering angles
+        for w in WHEELS:
+            wx, wy = WHEEL_POS[w]
+            d = math.radians(s[f"{w}_steer"])
+            dx, dy = TIRE_RADIUS * math.cos(d), TIRE_RADIUS * math.sin(d)
+            a = to_world(wx - dx, wy - dy, x, y, c, sn)
+            b = to_world(wx + dx, wy + dy, x, y, c, sn)
+            wheels[w].set_data([a[0], b[0]], [a[1], b[1]])
+
+        # Keep the path and the rover in view, at least +/-0.5 m
+        xs = trail_x + [x]
+        ys = trail_y + [y]
+        cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+        half = max(0.5, (max(xs) - min(xs)) / 2 + 0.3, (max(ys) - min(ys)) / 2 + 0.3)
+        ax.set_xlim(cx - half, cx + half)
+        ax.set_ylim(cy - half, cy + half)
+
+        imu = {0: "not found", 1: "CALIBRATING - keep still", 2: "OK"}.get(int(s["imu"]), "?")
+        mode = MODES.get(int(s["mode"]), str(int(s["mode"])))
+        dist = sum(math.hypot(trail_x[i] - trail_x[i - 1], trail_y[i] - trail_y[i - 1])
+                   for i in range(1, len(trail_x)))
+        info.set_text(f"x {x:+6.2f} m   y {y:+6.2f} m   yaw {math.degrees(yaw):+6.1f} deg\n"
+                      f"vx {s['vx']:+5.2f}  vy {s['vy']:+5.2f} m/s   wz {math.degrees(s['wz']):+6.1f} deg/s\n"
+                      f"path {dist:5.2f} m   from start {math.hypot(x, y):5.2f} m\n"
+                      f"mode {mode}   IMU {imu}"
+                      + ("\nTIPPED - motors off" if s["tipped"] else ""))
+
+    _anim = FuncAnimation(fig, update, interval=50, cache_frame_data=False)
+    plt.show()
+
+
 def main():
     p = argparse.ArgumentParser(description="EduRover wireless telemetry viewer")
     p.add_argument("--ip", default=ROVER_IP, help=f"rover address (default {ROVER_IP})")
@@ -211,13 +333,17 @@ def main():
     p.add_argument("--log", metavar="FILE", help="also save every sample to this CSV file")
     p.add_argument("--plot", action="store_true",
                    help="live graph of target vs measured wheel speed (needs matplotlib)")
+    p.add_argument("--map", action="store_true",
+                   help="live top-down 2D map of the odometry: rover + path (needs matplotlib)")
     p.add_argument("--window", type=float, default=10.0,
                    help="seconds of history shown in the graph (default 10)")
     args = p.parse_args()
 
     tel = Telemetry(args.ip, args.port, args.log)
     try:
-        if args.plot:
+        if args.map:
+            run_map(tel)
+        elif args.plot:
             run_plot(tel, args.window)
         else:
             run_text(tel)

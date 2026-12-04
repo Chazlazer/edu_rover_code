@@ -12,6 +12,11 @@
 #include "battery.h"
 #include "shared_state.h"
 #include "servo_tool.h"
+#include "pid_tool.h"
+#include "pid_test.h"
+#include "console.h"
+#include "wheel_control.h"
+#include "odometry.h"
 #include <WiFi.h>
 #include "hardware_configs.h"
 #include "software_configs.h"
@@ -30,10 +35,9 @@ LowPassFilter lpf_vel2{0.02};
 LowPassFilter lpf_vel3{0.02};
 LowPassFilter lpf_vel4{0.02};
 
-PIDController pid_1{7.0, 10.0, 0.001, 10000, 255};
-PIDController pid_2{7.0, 10.0, 0.001, 10000, 255};
-PIDController pid_3{7.0, 10.0, 0.001, 10000, 255};
-PIDController pid_4{7.0, 10.0, 0.001, 10000, 255};
+// Wheel speed control (feedforward + PID), order LF, RF, LB, RB.
+// Gains from the "pid" menu / flash / software_configs.h.
+WheelSpeedController wheel_ctrl[4];
 
 // Steering servos: per-wheel angle limits + staggered big moves (steering.h)
 SteeringServos steering;
@@ -65,6 +69,7 @@ int mode = 4;                               // start in standby
 bool buttonL_last_state = false;
 bool buttonR_last_state = false;
 bool buttonX_last_state = false;
+bool buttonY_last_state = false;
 
 // ---- Start-up status from core 1, printed by core 0 ----
 static volatile bool control_ready = false;
@@ -79,6 +84,7 @@ void setup(){
   // Load the servo calibration (flash, else software_configs.h) before
   // anything else: the control core waits for it before moving the servos
   servo_tool_init();
+  pid_tool_init();     // wheel speed gains (same flash sector, after servo_tool_init)
 
   pinMode(LED_BUILTIN, OUTPUT);
 
@@ -111,8 +117,11 @@ void setup(){
   }else{
     Serial.println(motor_driver_ok ? "Setup: motor driver (ATtiny, I2C addr " + String(MOTOR_ADDR) + ") OK"
                                    : "Setup: motor driver (ATtiny, I2C addr " + String(MOTOR_ADDR) + ") NOT RESPONDING - check its power/wiring");
-    Serial.println(imu_ok ? "Setup: MPU9250 OK"
-                          : "Setup: MPU9250 not found - check wiring (driving still works)");
+    if(imu_ok){
+      Serial.printf("Setup: IMU OK (WHO_AM_I 0x%02X) - keep the rover still ~1 s for gyro calibration\n", imu_who_am_i());
+    }else{
+      Serial.printf("Setup: IMU not found (WHO_AM_I 0x%02X) - check wiring (driving still works, no odometry heading)\n", imu_who_am_i());
+    }
   }
   Serial.println(servo_tool_cal_from_flash() ? "Setup: servo calibration loaded from flash"
                                              : "Setup: servo calibration from software_configs.h (none saved in flash)");
@@ -132,7 +141,7 @@ static void update_led(){
 
 static void print_debug(const TelemetryData &t){
   // Quiet while the servo menu is open, so its replies stay readable
-  if(servo_tool_active()) return;
+  if(console_menu_open()) return;
   static uint32_t last_ms = 0;
   if(millis() - last_ms < DEBUG_PRINT_INTERVAL_MS) return;
   last_ms = millis();
@@ -140,12 +149,17 @@ static void print_debug(const TelemetryData &t){
   const char *mode_name = (t.mode >= 0 && t.mode <= 5) ? MODE_NAMES[t.mode] : "?";
   // Link, mode, commands, steering (LF RF LB RB, deg), battery, loop time, I2C errors
   Serial.printf("link %s (%d sender%s)  mode %-12s  speed %+.2f  steer %+5.1f  wheels %.1f %.1f %.1f %.1f  "
-                "bat %.2f V (%.0f%%)  ctrl %lu us  motor I2C err %lu\n",
+                "bat %.2f V (%.0f%%)  ctrl %lu us  motor I2C err %lu  |  "
+                "pose %+.2f %+.2f m %+4.0f deg  imu %s r %+3.0f p %+3.0f%s\n",
                 t.link ? "OK  " : "LOST", wifi_link_sender_count(), wifi_link_sender_count() == 1 ? "" : "s", mode_name, t.speed_cmd, t.steer_cmd,
                 t.wheel[0].steer_deg, t.wheel[1].steer_deg,
                 t.wheel[2].steer_deg, t.wheel[3].steer_deg,
                 t.bat_v, t.bat_pct,
-                (unsigned long)t.loop_us, (unsigned long)motor_errors);
+                (unsigned long)t.loop_us, (unsigned long)motor_errors,
+                t.x, t.y, t.yaw * RAD_TO_DEG,
+                t.imu == 2 ? "OK" : (t.imu == 1 ? "CAL" : "--"),
+                t.roll * RAD_TO_DEG, t.pitch * RAD_TO_DEG,
+                t.tipped ? "  TIPPED - motors off" : "");
 
   // More than one controller sending at once mixes their inputs together
   // (flickering sticks, one bumper press skipping several modes)
@@ -164,7 +178,9 @@ void loop(){
   wifi_link_update(link_cmd);
   battery_update();
   shared_put_input(link_cmd, wifi_link_connected(), battery_percent());
-  servo_tool_update();   // serial servo test / calibration commands
+  console_update();      // typed serial commands -> "cal" / "pid" menus
+  servo_tool_update();
+  pid_tool_update();
 
   TelemetryData tel;
   if(shared_get_telemetry(tel)){
@@ -203,8 +219,8 @@ void setup1(){
 
   motor_driver_ok = i2c_device_present(Wire, MOTOR_ADDR);
 
-  // Init mpu (doesn't block if it's missing)
-  imu_ok = init_mpu();
+  // IMU (doesn't block if it's missing; gyro calibrates in the background)
+  imu_ok = imu_init();
 
   // Wait for core 0 to hand over the servo calibration (it does that first
   // thing in setup), so the wheels go straight to the saved park pose
@@ -239,6 +255,16 @@ void loop1(){
   if(menu_was_open && !menu.active) mode = STANDBY;
   menu_was_open = menu.active;
 
+  // PID menu: wheel speed gains (always), and while open the tests to run
+  PidMenuCmd pid_menu = {false, 0, PID_TEST_IDLE, 0.0f};
+  WheelGains gains;
+  if(shared_get_pid(pid_menu, gains)){
+    for(int w = 0; w < 4; w++) wheel_ctrl[w].set_gains(gains);
+  }
+  static bool pid_was_open = false;
+  if(pid_was_open && !pid_menu.active) mode = STANDBY;
+  pid_was_open = pid_menu.active;
+
   update_encoders();
 
   // Check Modes
@@ -261,13 +287,21 @@ void loop1(){
   buttonL_last_state = data_in.BUTTON_L;
   buttonR_last_state = data_in.BUTTON_R;
   buttonX_last_state = data_in.BUTTON_X;
+  // Y: zero the odometry (current position becomes x = y = yaw = 0)
+  if(data_in.BUTTON_Y && !buttonY_last_state){
+    odom_reset();
+  }
+  buttonY_last_state = data_in.BUTTON_Y;
 
   // Racing-game controls: RT gas, LT brake/reverse, left stick steers.
   // In the calibration menu the controller is ignored: no speed (link_ok =
   // false also resets the throttle state), mode and steering come from the menu.
-  int drive_mode = menu.active ? menu.mode : mode;
-  float velocity_cmd = drive_speed_cmd(data_in, link_ok && !menu.active);
-  float steering_cmd = menu.active ? menu.steer_deg : drive_steering_cmd(data_in);
+  // In the PID menu the wheels point straight (Ackerman, no steering) and the
+  // motors only run its tests
+  bool any_menu = menu.active || pid_menu.active;
+  int drive_mode = menu.active ? menu.mode : (pid_menu.active ? ACKERMAN : mode);
+  float velocity_cmd = drive_speed_cmd(data_in, link_ok && !any_menu);
+  float steering_cmd = menu.active ? menu.steer_deg : (pid_menu.active ? 0.0f : drive_steering_cmd(data_in));
   controller.set_target_vel(velocity_cmd);
   controller.set_target_steering_angle(steering_cmd);
   // Compute wheel angles/speeds after the targets are set (no one-loop lag)
@@ -287,7 +321,7 @@ void loop1(){
 
   // Don't drive while the wheels are still swinging into position
   // (e.g. switching into spin or side mode), or in the calibration menu
-  if(steering.moving() || menu.active){
+  if(steering.moving() || any_menu){
     controller.set_all_wheel_speeds(0.0f);
   }
 
@@ -296,10 +330,49 @@ void loop1(){
   float vel3 = lpf_vel3(encoder3.getVelocity())*M3_POL;
   float vel4 = lpf_vel4(encoder4.getVelocity())*M4_POL;
 
-  float pwm_ctrl1 = pid_1(controller.rover.velocity_right_back  - vel1);
-  float pwm_ctrl2 = pid_2(controller.rover.velocity_right_front - vel2);
-  float pwm_ctrl3 = pid_3(controller.rover.velocity_left_back   - vel3);
-  float pwm_ctrl4 = pid_4(-(controller.rover.velocity_left_front  - vel4));
+  // Wheel order LF, RF, LB, RB = encoder/motor 4, 2, 3, 1
+  float vel_w[4] = {vel4, vel2, vel3, vel1};
+  float target_w[4] = {controller.rover.velocity_left_front, controller.rover.velocity_right_front,
+                       controller.rover.velocity_left_back,  controller.rover.velocity_right_back};
+  // IMU: one new sample per data-ready interrupt (200 Hz). "Stationary"
+  // (nothing commanded, wheels stopped) lets it keep the gyro bias up to date.
+  bool stationary = true;
+  for(int w = 0; w < 4; w++){
+    if(fabsf(target_w[w]) > 1e-3f || fabsf(vel_w[w]) > WHEEL_STOP_VEL) stationary = false;
+  }
+  imu_update(stationary);
+  const ImuState &imu = imu_state();
+
+  // Tip-over: roll or pitch past TIP_ANGLE_DEG for TIP_TIME_MS cuts the
+  // motors until the rover is back within TIP_RESET_DEG
+  static bool tipped = false;
+  static uint32_t tip_since_ms = 0;
+  if(imu.ok){
+    float tilt = max(fabsf(imu.roll), fabsf(imu.pitch)) * RAD_TO_DEG;
+    if(!tipped){
+      if(tilt < TIP_ANGLE_DEG) tip_since_ms = millis();
+      else if(millis() - tip_since_ms > TIP_TIME_MS) tipped = true;
+    }else if(tilt < TIP_RESET_DEG){
+      tipped = false;
+      tip_since_ms = millis();
+    }
+  }
+
+  float out_w[4];   // PWM, forward positive
+  if(tipped){
+    for(int w = 0; w < 4; w++){ wheel_ctrl[w].reset(); out_w[w] = 0.0f; }
+  }else if(pid_menu.active){
+    pid_test_update(pid_menu.seq, pid_menu.test, pid_menu.value, steering.moving(),
+                    vel_w, wheel_ctrl, target_w, out_w);
+  }else{
+    for(int w = 0; w < 4; w++) out_w[w] = wheel_ctrl[w].update(target_w[w], vel_w[w]);
+  }
+
+  // Motor 4 (LF) is wired the other way round
+  float pwm_ctrl4 = -out_w[0];
+  float pwm_ctrl2 =  out_w[1];
+  float pwm_ctrl3 =  out_w[2];
+  float pwm_ctrl1 =  out_w[3];
 
   int failed = 0;
   failed += !motor_1.write(pwm_ctrl1 < 0, int(fabs(pwm_ctrl1)));
@@ -307,6 +380,15 @@ void loop1(){
   failed += !motor_3.write(pwm_ctrl3 < 0, int(fabs(pwm_ctrl3)));
   failed += !motor_4.write(pwm_ctrl4 < 0, int(fabs(pwm_ctrl4)));
   motor_errors += failed;
+
+  // Odometry from the wheel speeds/angles actually seen this loop
+  static uint32_t last_odom_us = micros();
+  float odom_dt = (start_us - last_odom_us) * 1e-6f;
+  last_odom_us = start_us;
+  float steer_now[4] = {steering.output_deg(0), steering.output_deg(1),
+                        steering.output_deg(2), steering.output_deg(3)};
+  odom_update(vel_w, steer_now, out_w, imu.ok && imu.calibrated, imu.yaw, imu.wz, odom_dt);
+  const OdomState &od = odom_state();
 
   // Snapshot for core 0 (telemetry + serial debug). Battery is filled in there.
   TelemetryData tel;
@@ -319,10 +401,16 @@ void loop1(){
   tel.bat_v     = 0.0f;
   tel.bat_pct   = 0.0f;
   // Wheel order: LF, RF, LB, RB (motor/encoder 4, 2, 3, 1)
-  tel.wheel[0] = {controller.rover.velocity_left_front,  vel4, pwm_ctrl4, steering.output_deg(0), steering.output_us(0)};
-  tel.wheel[1] = {controller.rover.velocity_right_front, vel2, pwm_ctrl2, steering.output_deg(1), steering.output_us(1)};
-  tel.wheel[2] = {controller.rover.velocity_left_back,   vel3, pwm_ctrl3, steering.output_deg(2), steering.output_us(2)};
-  tel.wheel[3] = {controller.rover.velocity_right_back,  vel1, pwm_ctrl1, steering.output_deg(3), steering.output_us(3)};
+  tel.wheel[0] = {target_w[0], vel_w[0], out_w[0], steering.output_deg(0), steering.output_us(0)};
+  tel.wheel[1] = {target_w[1], vel_w[1], out_w[1], steering.output_deg(1), steering.output_us(1)};
+  tel.wheel[2] = {target_w[2], vel_w[2], out_w[2], steering.output_deg(2), steering.output_us(2)};
+  tel.wheel[3] = {target_w[3], vel_w[3], out_w[3], steering.output_deg(3), steering.output_us(3)};
+  tel.x = od.x;   tel.y = od.y;   tel.yaw = od.yaw;
+  tel.vx = od.vx; tel.vy = od.vy; tel.wz = od.wz;
+  tel.imu    = !imu.ok ? 0 : (imu.calibrated ? 2 : 1);
+  tel.roll   = imu.roll;
+  tel.pitch  = imu.pitch;
+  tel.tipped = tipped;
   shared_put_telemetry(tel);
 
   // Fixed-rate loop: wait for the next CONTROL_PERIOD_US tick

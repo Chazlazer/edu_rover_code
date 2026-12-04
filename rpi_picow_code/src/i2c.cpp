@@ -13,7 +13,7 @@ void init_i2c_bus(){
   Wire1.setSCL(I2C1_SCL);
   Wire1.setSDA(I2C1_SDA);
   Wire1.begin();
-  Wire1.setClock(I2C_CLOCK_HZ);  // MPU9250
+  Wire1.setClock(IMU_I2C_CLOCK_HZ);  // MPU9250 (own bus, can always run fast)
   Wire1.setTimeout(I2C_TIMEOUT_MS);
 }
 

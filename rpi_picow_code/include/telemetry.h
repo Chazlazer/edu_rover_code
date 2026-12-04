@@ -33,6 +33,14 @@ struct TelemetryData
     float bat_v;        // battery voltage (smoothed)
     float bat_pct;      // estimated charge, 0-100
     WheelTelemetry wheel[4];
+
+    // Odometry (odom frame, ROS conventions: x fwd, y left, yaw CCW +)
+    float x, y, yaw;        // m, m, rad
+    float vx, vy, wz;       // body frame: m/s, m/s, rad/s
+    // IMU
+    int imu;                // 0 = not found, 1 = calibrating (keep still), 2 = OK
+    float roll, pitch;      // rad
+    bool tipped;            // tipped over: motors cut
 };
 
 void telemetry_init();

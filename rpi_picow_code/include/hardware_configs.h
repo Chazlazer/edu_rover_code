@@ -8,6 +8,16 @@
 #define I2C1_SDA 26
 #define I2C1_SCL 27
 
+// IMU (MPU9250 / MPU6500) on I2C1
+#define IMU_I2C_ADDR     0x68
+#define IMU_I2C_CLOCK_HZ 400000   // IMU bus only; 14 bytes at 200 Hz needs fast mode
+#define IMU_INT_PIN      22       // data-ready interrupt (-1 = not wired, poll instead)
+// How the chip is mounted: which chip axis points forward / left on the rover.
+// 1 = +X, 2 = +Y, 3 = +Z, negative = the opposite direction (e.g. -2 = -Y).
+// Check: rover level -> roll/pitch ~0; nose down -> pitch +; turn left -> yaw +.
+#define IMU_AXIS_FORWARD -2   // chip -Y points forward
+#define IMU_AXIS_LEFT     1   // chip +X points out the left side (so +Z is up)
+
 // I2C speed for both buses. 400 kHz (fast mode) cuts the 4 motor writes from
 // ~2 ms to ~0.5 ms per loop. Set back to 100000 if the motor driver acts up.
 #define I2C_CLOCK_HZ   100000   // try 400000 once the motor driver is answering again

@@ -70,3 +70,26 @@ bool shared_get_servo(CalMenuCmd &menu, ServoCal cal[WHEEL_COUNT]){
     mutex_exit(&shared_mtx);
     return ok;
 }
+
+static PidMenuCmd pid_menu = {false, 0, 0, 0.0f};
+static WheelGains pid_gains;
+static bool pid_valid = false;
+
+void shared_put_pid(const PidMenuCmd &menu, const WheelGains &gains){
+    mutex_enter_blocking(&shared_mtx);
+    pid_menu = menu;
+    pid_gains = gains;
+    pid_valid = true;
+    mutex_exit(&shared_mtx);
+}
+
+bool shared_get_pid(PidMenuCmd &menu, WheelGains &gains){
+    mutex_enter_blocking(&shared_mtx);
+    bool ok = pid_valid;
+    if(ok){
+        menu = pid_menu;
+        gains = pid_gains;
+    }
+    mutex_exit(&shared_mtx);
+    return ok;
+}

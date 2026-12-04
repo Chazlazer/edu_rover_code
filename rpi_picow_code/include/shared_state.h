@@ -5,6 +5,7 @@
 #include "commands.h"
 #include "telemetry.h"
 #include "steering.h"
+#include "wheel_control.h"
 
 // Data passed between the two cores.
 //   Core 0: Wi-Fi link, telemetry, battery, status LED, serial debug
@@ -40,5 +41,19 @@ void shared_put_servo(const CalMenuCmd &menu, const ServoCal cal[WHEEL_COUNT]);
 
 // False until the menu has published anything (then use the defaults)
 bool shared_get_servo(CalMenuCmd &menu, ServoCal cal[WHEEL_COUNT]);
+
+// ---- PID menu (core 0) -> control (core 1) ----
+struct PidMenuCmd
+{
+    bool active;      // menu open: controller ignored, wheels straight, motors run tests only
+    uint32_t seq;     // bumped for every test request
+    int test;         // PidTestType
+    float value;      // step target, rad/s
+};
+// Gains are always published (also with the menu closed) and used for driving
+void shared_put_pid(const PidMenuCmd &menu, const WheelGains &gains);
+
+// False until the PID menu has published anything (then use the defaults)
+bool shared_get_pid(PidMenuCmd &menu, WheelGains &gains);
 
 #endif
