@@ -7,8 +7,46 @@
 static WiFiUDP udp;
 static uint32_t last_packet_ms = 0;
 static bool have_packet = false;
-static volatile bool client_joined = false;  // read by core 1 for the LED
+static volatile bool client_joined = false;  // read for the status LED
 static uint32_t last_client_check_ms = 0;
+
+// Every address:port that has sent controller packets recently. More than one
+// active at a time (e.g. two copies of ally_controller.py) makes the inputs
+// flicker, because their packets get mixed together.
+struct Sender { IPAddress ip; uint16_t port; uint32_t last_ms; bool used; };
+static Sender senders[4];
+#define SENDER_ACTIVE_MS 1000
+
+static void note_sender(IPAddress ip, uint16_t port){
+    uint32_t now = millis();
+    int slot = 0;
+    for(int i = 0; i < 4; i++){
+        if(senders[i].used && senders[i].ip == ip && senders[i].port == port){ slot = i; break; }
+        // otherwise reuse an empty slot, or the one heard from longest ago
+        if(!senders[i].used || (now - senders[i].last_ms) > (now - senders[slot].last_ms)) slot = i;
+        if(!senders[i].used) break;
+    }
+    senders[slot] = {ip, port, now, true};
+}
+
+int wifi_link_sender_count(){
+    int n = 0;
+    for(int i = 0; i < 4; i++){
+        if(senders[i].used && millis() - senders[i].last_ms < SENDER_ACTIVE_MS) n++;
+    }
+    return n;
+}
+
+String wifi_link_senders(){
+    String s;
+    for(int i = 0; i < 4; i++){
+        if(senders[i].used && millis() - senders[i].last_ms < SENDER_ACTIVE_MS){
+            if(s.length()) s += ", ";
+            s += senders[i].ip.toString() + ":" + String(senders[i].port);
+        }
+    }
+    return s;
+}
 
 bool wifi_link_init(){
     IPAddress ip(WIFI_AP_IP);
@@ -50,6 +88,7 @@ void wifi_link_update(Commands &cmd){
     while((len = udp.parsePacket()) > 0){
         if(len == COMMANDS_PACKET_SIZE && udp.read(buf, COMMANDS_PACKET_SIZE) == COMMANDS_PACKET_SIZE){
             unpack(buf, cmd);
+            note_sender(udp.remoteIP(), udp.remotePort());
             last_packet_ms = millis();
             have_packet = true;
         }

@@ -3,14 +3,10 @@
 
 MPU9250 mpu;
 
-void init_mpu(){
-        if (!mpu.setup(0x68, MPU9250Setting(), Wire1)) {  // change to your own address
-        // Might delete Later, Serial seems unnessessary
-        while (1) {
-            Serial.println("MPU connection failed. Please check your connection with `connection_check` example.");
-            delay(5000);
-        }
-    }
+// Returns false if the IMU doesn't answer. The rover still drives without it
+// (nothing uses the IMU yet), so don't hang here like before.
+bool init_mpu(){
+    return mpu.setup(0x68, MPU9250Setting(), Wire1);
 }
 
 void print_roll_pitch_yaw() {

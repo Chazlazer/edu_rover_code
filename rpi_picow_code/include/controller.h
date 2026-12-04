@@ -63,6 +63,7 @@ class Controller{
         void set_target_vel(float _target_vel);
         void set_target_radius(float _target_radius);
         void set_target_steering_angle(float _angle);
+        void set_all_wheel_speeds(float w);
         Rover_t rover;
 
     private:
@@ -75,6 +76,8 @@ class Controller{
         bool standby_flag;
         bool servo_position_flag;
         void resetFlags();
+        void set_wheel_speeds_from_radii(float w, float r_lf, float r_rf, float r_lb, float r_rb);
+        void apply_wheel_limits();
         float m_target_vel = 0;
         float m_target_radius = 0;
         float m_steering_angle = 0.0;

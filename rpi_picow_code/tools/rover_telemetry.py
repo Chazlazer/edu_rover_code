@@ -28,6 +28,17 @@ MODES = {0: "SPIN", 1: "ACKERMAN", 2: "DOUBLE_ACKERMAN", 3: "SIDE", 4: "STANDBY"
 
 SUB_INTERVAL_S = 1.0       # keep-alive; rover times out after 3 s
 STALE_S = 1.0              # show "no data" if nothing arrives for this long
+BATTERY_LOW_V = 7.0        # BATTERY_LOW_V in include/software_configs.h
+
+
+def battery_text(s):
+    """'7.62 V (68%)' plus a warning when low; '' if the rover doesn't report it."""
+    if "bat_v" not in s:
+        return ""
+    text = f"{s['bat_v']:.2f} V ({s.get('bat_pct', 0):.0f}%)"
+    if s["bat_v"] < BATTERY_LOW_V:
+        text += "  LOW - charge soon!"
+    return text
 
 
 class Telemetry:
@@ -110,8 +121,9 @@ def format_view(tel):
     lines = [
         f"EduRover telemetry   t={s['t_ms'] / 1000:8.2f} s   samples={tel.count}",
         f"Mode: {mode:<16} Controller: {link}",
+        f"Battery: {battery_text(s) or 'not reported'}",
         f"Speed cmd: {s['speed_cmd']:+.3f}   Steer cmd: {s['steer_cmd']:+6.2f} deg   "
-        f"Loop: {s['loop_us'] / 1000:.2f} ms",
+        f"Control: {s['loop_us'] / 1000:.2f} ms busy",
         "",
         f"{'Wheel':<6}{'Target':>10}{'Measured':>10}{'Error':>9}{'PWM':>8}{'Steer':>9}",
         f"{'':<6}{'rad/s':>10}{'rad/s':>10}{'rad/s':>9}{'':>8}{'deg':>9}",
@@ -181,7 +193,8 @@ def run_plot(tel, window_s):
             mode = MODES.get(int(s["mode"]), str(int(s["mode"])))
             status.set_text(f"Mode: {mode}   Speed cmd: {s['speed_cmd']:+.2f}   "
                             f"Steer: {s['steer_cmd']:+.1f} deg   "
-                            f"Controller: {'OK' if s['link'] else 'LOST'}")
+                            f"Controller: {'OK' if s['link'] else 'LOST'}"
+                            + (f"   Battery: {battery_text(s)}" if battery_text(s) else ""))
         else:
             status.set_text("No data - is this computer on the EduRover Wi-Fi?")
 

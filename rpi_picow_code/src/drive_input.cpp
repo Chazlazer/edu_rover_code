@@ -67,5 +67,7 @@ float drive_steering_cmd(const Commands &cmd){
     if(fabsf(x) < STICK_DEADZONE) return 0.0f;
     x = (x - copysignf(STICK_DEADZONE, x)) / (1.0f - STICK_DEADZONE);
     x = constrain(x, -1.0f, 1.0f);
-    return x * MAX_STEER_DEG;
+    // Controller convention: positive angle = turn LEFT. Stick right is
+    // positive, so flip it: stick right -> negative angle -> turn right.
+    return -x * MAX_STEER_DEG;
 }

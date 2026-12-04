@@ -9,7 +9,7 @@ class Motor{
  public:
     Motor(int _motor);
 
-    void write(int dir, int pwm);
+    bool write(int dir, int pwm);   // false = motor driver didn't answer
     void enable();
     void disable();
 

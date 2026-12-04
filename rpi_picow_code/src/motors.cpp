@@ -28,10 +28,10 @@ void Motor::disable(){
     Wire.endTransmission();
 }
 
-void Motor::write(int dir, int pwm){
+bool Motor::write(int dir, int pwm){
     Wire.beginTransmission(MOTOR_ADDR);
     Wire.write(m_motor);
     Wire.write(dir);
     Wire.write(pwm);
-    Wire.endTransmission();
+    return Wire.endTransmission() == 0;
 }

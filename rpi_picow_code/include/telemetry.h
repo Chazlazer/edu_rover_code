@@ -19,6 +19,7 @@ struct WheelTelemetry
     float vel_measured; // rad/s
     float pwm;          // PID output, -255..255
     float steer_deg;    // steering angle from the controller, degrees
+    int servo_us;       // pulse sent to the steering servo (serial menu only, not sent over UDP)
 };
 
 struct TelemetryData
@@ -28,7 +29,9 @@ struct TelemetryData
     float speed_cmd;    // -1..1
     float steer_cmd;    // degrees
     bool link;          // controller packets arriving
-    uint32_t loop_us;   // time of the last control loop
+    uint32_t loop_us;   // control work time of the last loop (core 1)
+    float bat_v;        // battery voltage (smoothed)
+    float bat_pct;      // estimated charge, 0-100
     WheelTelemetry wheel[4];
 };
 

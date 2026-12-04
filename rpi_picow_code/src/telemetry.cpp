@@ -12,7 +12,7 @@ static uint32_t last_send_ms = 0;
 
 // Column names, sent as the header line. Must match the order in send_data().
 static const char HEADER[] =
-    "#t_ms,mode,speed_cmd,steer_cmd,link,loop_us,"
+    "#t_ms,mode,speed_cmd,steer_cmd,link,loop_us,bat_v,bat_pct,"
     "LF_target,LF_vel,LF_pwm,LF_steer,"
     "RF_target,RF_vel,RF_pwm,RF_steer,"
     "LB_target,LB_vel,LB_pwm,LB_steer,"
@@ -30,9 +30,9 @@ static void send_line(const char *line, int len){
 
 static void send_data(const TelemetryData &d){
     char buf[400];
-    int n = snprintf(buf, sizeof(buf), "%lu,%d,%.3f,%.2f,%d,%lu",
+    int n = snprintf(buf, sizeof(buf), "%lu,%d,%.3f,%.2f,%d,%lu,%.2f,%.0f",
                      (unsigned long)d.t_ms, d.mode, d.speed_cmd, d.steer_cmd,
-                     d.link ? 1 : 0, (unsigned long)d.loop_us);
+                     d.link ? 1 : 0, (unsigned long)d.loop_us, d.bat_v, d.bat_pct);
     for(int i = 0; i < 4 && n < (int)sizeof(buf); i++){
         const WheelTelemetry &w = d.wheel[i];
         n += snprintf(buf + n, sizeof(buf) - n, ",%.2f,%.2f,%.1f,%.2f",

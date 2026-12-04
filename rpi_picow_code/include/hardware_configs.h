@@ -8,6 +8,11 @@
 #define I2C1_SDA 26
 #define I2C1_SCL 27
 
+// I2C speed for both buses. 400 kHz (fast mode) cuts the 4 motor writes from
+// ~2 ms to ~0.5 ms per loop. Set back to 100000 if the motor driver acts up.
+#define I2C_CLOCK_HZ   100000   // try 400000 once the motor driver is answering again
+#define I2C_TIMEOUT_MS 5        // give up on a transfer after this long
+
 // Motor Controller I2C  
 #define I2C0_SDA 20
 #define I2C0_SCL 21
@@ -45,6 +50,13 @@
 #define CSN  9
 #define SCK  10
 #define MOSI 11
+
+// Battery sense: 7.4V -> R6 100k -> GP28 (ADC2) -> R7 10k -> GND
+// (With R7 = 1k the rover read 73.6 V; 10k gives a sensible 8.0 V. Check R7
+// on the board, then trim with BATTERY_CALIBRATION against a multimeter.)
+#define BATTERY_PIN           28
+#define BATTERY_DIVIDER_RATIO ((100.0f + 10.0f) / 10.0f)  // (R6 + R7) / R7
+#define BATTERY_ADC_REF_V     3.3f
 
 // Vehicle Parameters
 #define GEARBOX    35.555f
